@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>今日穿搭</title>
+<style>
+body{margin:0;font:16px/1.5 -apple-system,"PingFang TC",sans-serif;background:#f6f3ef;color:#2d2a27;padding:env(safe-area-inset-top) 14px 40px}
+main{max-width:460px;margin:auto}h2{font-size:17px;margin:18px 0 6px}
+button,select,input,.btn{font:inherit;border:1px solid #cfc7be;border-radius:10px;padding:8px 12px;background:#fff;color:inherit}
+button.on{background:#2d2a27;color:#fff}.big{width:100%;background:#7a5c8e;color:#fff;border:0;padding:14px;font-size:18px;margin:8px 0}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.card{background:#fff;border-radius:14px;padding:12px;margin:8px 0}
+.sw{width:34px;height:34px;border-radius:50%;border:1px solid #999;padding:0}.sw.on{outline:3px solid #7a5c8e}
+img{width:56px;height:56px;object-fit:cover;border-radius:8px}small{color:#7d756d}
+svg{display:block;margin:auto;width:70%;max-width:280px}[hidden]{display:none!important}
+.item{display:flex;gap:10px;align-items:center}.item span{flex:1}
+.dot{display:inline-block;width:14px;height:14px;border-radius:50%;border:1px solid #999;vertical-align:-2px}
+</style></head><body><main>
+<div class="row" style="justify-content:center"><button id="t1" class="on">今日穿搭</button><button id="t2">我的衣櫃</button></div>
+
+<section id="today">
+ <div class="row" id="occ"></div>
+ <button class="big" id="go">更新今日穿搭</button>
+ <div class="card" id="wx">按上面按鈕取得天氣</div>
+ <div class="row" id="manualT" hidden>天氣抓不到，請自選：<select id="temp"><option value="">請選</option><option value="30">熱</option><option value="24">舒適</option><option value="19">涼</option><option value="13">冷</option></select></div>
+ <div class="card" id="luck">幸運色尚未讀取</div>
+ <details><summary>自己點幸運色（抓不到時用）</summary><div class="row" id="pick"></div>
+  <small>查看：<a href="https://astro.click108.com.tw/daily_11.php?iAstro=11" target="_blank">雙魚座</a>・<a href="https://astro.click108.com.tw/daily_3.php?iAstro=3" target="_blank">巨蟹座</a></small></details>
+ <div id="doll"></div>
+ <div id="list"></div>
+</section>
+
+<section id="closet" hidden>
+ <div class="card"><h2 id="ftitle">新增衣服</h2>
+  <div class="row"><select id="type"></select><input id="name" placeholder="名稱（可不填）" size="12"></div>
+  <div class="row" id="colors"></div>
+  <div class="row">場合：<label><input type="checkbox" id="o0" checked>上班</label><label><input type="checkbox" id="o1" checked>休閒外出</label></div>
+  <div class="row">照片：<input type="file" id="photo" accept="image/*"></div>
+  <button class="big" id="add">加入衣櫃</button></div>
+ <div id="items"></div>
+ <h2>已淘汰</h2><div id="retired"></div>
+ <h2>備份</h2><small>資料只存在這支手機，請定期備份。</small>
+ <div class="row"><button id="exp">匯出備份</button><label class="btn">匯入備份<input type="file" id="imp" accept=".json" hidden></label></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const C={白:"#fafafa",黑:"#262626",灰:"#9a9a9a",米:"#dcc9a3",棕:"#7b5437",紅:"#c8362f",粉:"#efa7bb",橘:"#ee8a2e",黃:"#f2cc3a",綠:"#4c8a5b",藍:"#3f6fb5",紫:"#8c6bb1",金:"#c9a44a",銀:"#c5c9cc"};
+// 類型: [部位, 適用最低溫, 適用最高溫]
+const T={短袖上衣:["top",22,50],長袖上衣:["top",0,26],襯衫:["top",15,28],"針織衫/毛衣":["top",0,21],
+長褲:["bottom",0,50],短褲:["bottom",24,50],裙子:["bottom",12,50],洋裝:["dress",18,50],
+薄外套:["outer",17,23],西裝外套:["outer",15,23],"厚大衣/羽絨":["outer",0,16],
+包鞋:["shoes",0,50],球鞋:["shoes",0,50],靴子:["shoes",0,20],涼鞋:["shoes",23,50],包包:["bag",0,50],圍巾:["scarf",0,15]};
+const OCC=["上班","休閒外出"];
+let items=[],occ=0,color="白",editing=null,temp=null,rain=0,auto={},manual=null,outfit=[],db;
+
+// 資料庫（IndexedDB）
+const open=()=>new Promise((ok,no)=>{const r=indexedDB.open("wardrobe",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const load=()=>new Promise(ok=>{const r=db.transaction("kv").objectStore("kv").get("items");r.onsuccess=()=>ok(r.result||[]);r.onerror=()=>ok([])});
+function save(){if(!db)return alert("此瀏覽模式無法儲存");const t=db.transaction("kv","readwrite");t.objectStore("kv").put(items,"items");t.onerror=()=>alert("儲存失敗，手機空間可能不足")}
+
+const esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const family=n=>/粉/.test(n)?"粉":/咖|啡|褐/.test(n)?"棕":/卡其|杏|駝/.test(n)?"米":/橙/.test(n)?"橘":[...n].reverse().find(c=>C[c])||null;
+const dot=c=>`<span class="dot" style="background:${C[c]}"></span>`;
+const today=()=>new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Taipei"});
+
+function chips(box,items,cur,fn){$(box).innerHTML="";items.forEach(([v,label,bg])=>{const b=document.createElement("button");
+ b.textContent=label;if(bg){b.className="sw";b.style.background=bg;b.title=v;b.setAttribute("aria-label",v)}
+ if(v===cur)b.classList.add("on");b.onclick=()=>fn(v);$(box).append(b)})}
+function ui(){
+ chips("occ",OCC.map((o,i)=>[i,o]),occ,v=>{occ=v;ui();make()});
+ chips("colors",Object.keys(C).map(c=>[c,"",C[c]]),color,v=>{color=v;ui()});
+ chips("pick",Object.keys(C).map(c=>[c,"",C[c]]),manual,v=>{manual=manual===v?null:v;ui();showLuck();make()});
+}
+
+async function weather(){
+ $("wx").textContent="讀取天氣中…";
+ try{const r=await fetch("https://api.open-meteo.com/v1/forecast?latitude=25.06&longitude=121.61&daily=apparent_temperature_max,apparent_temperature_min,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTaipei&forecast_days=1");
+  if(!r.ok)throw 0;const d=(await r.json()).daily,hi=d.apparent_temperature_max[0],lo=d.apparent_temperature_min[0];
+  temp=(hi*2+lo)/3;rain=d.precipitation_probability_max[0];$("manualT").hidden=true;
+  $("wx").innerHTML=`東湖／南港　氣溫 ${Math.round(d.temperature_2m_min[0])}–${Math.round(d.temperature_2m_max[0])}°C<br>體感 ${Math.round(lo)}–${Math.round(hi)}°C　降雨機率 ${rain}%${rain>=50?"　☂️ 記得帶傘":""}<br><small>天氣資料：Open-Meteo</small>`;
+ }catch{temp=$("temp").value?+$("temp").value:null;rain=0;$("manualT").hidden=false;$("wx").textContent="天氣讀取失敗"}
+}
+async function lucky(){
+ auto={};
+ try{const user=location.hostname.split(".")[0],repo=location.pathname.split("/")[1];
+  const url=location.hostname.endsWith("github.io")?`https://raw.githubusercontent.com/${user}/${repo}/main/lucky.json`:"lucky.json";
+  const d=await(await fetch(url+"?"+Date.now())).json();if(d.date===today())auto=d.colors}catch{}
+ showLuck();
+}
+function showLuck(){
+ const rows=["雙魚座","巨蟹座"].filter(s=>auto[s]).map(s=>{const f=family(auto[s]);return`${s}：${f?dot(f):""} ${esc(auto[s])}`});
+ if(manual)rows.unshift(`手動選擇：${dot(manual)} ${manual}`);
+ $("luck").innerHTML=rows.join("<br>")||"今天的幸運色還沒抓到，可在下方自己點。";
+}
+
+function make(){
+ if(temp===null){outfit=[];return draw()}
+ const t=temp,wet=rain>=50;
+ const pool=items.filter(i=>!i.out&&i.occ.includes(occ)&&T[i.type]&&t>=T[i.type][1]&&t<T[i.type][2]+1&&!(wet&&i.type==="涼鞋"));
+ const by=p=>pool.filter(i=>T[i.type][0]===p),rnd=a=>a[Math.random()*a.length|0];
+ const dress=by("dress"),useDress=dress.length&&(!(by("top").length&&by("bottom").length)||Math.random()<.35);
+ const slots=["bag","scarf",...(useDress?["dress"]:["top"]),"outer","shoes",...(useDress?[]:["bottom"])];
+ const lucks=[manual,family(auto["雙魚座"]||""),family(auto["巨蟹座"]||"")].filter(Boolean);
+ let chosen=null;
+ for(const l of lucks){for(const s of slots){const m=by(s).filter(i=>i.color===l);if(m.length){chosen={s,i:rnd(m),l};break}}if(chosen)break}
+ outfit=slots.map(s=>chosen&&chosen.s===s?{...chosen.i,lucky:true}:rnd(by(s))).filter(Boolean);
+ draw(slots.filter(s=>!by(s).length&&["top","bottom","dress","shoes"].concat(t<23?["outer"]:[]).includes(s)));
+}
+
+function doll(){
+ const g={};outfit.forEach(i=>g[T[i.type][0]]=i);
+ const P=(d,f,x="")=>`<path d="${d}" fill="${f}" stroke="#555" stroke-width="1.2" ${x}/>`,skin="#f1cfb3";
+ let s=`<svg viewBox="0 0 200 420" role="img" aria-label="穿搭娃娃">`;
+ s+=P("M66 55Q60 8 100 8T134 55L140 112H60Z","#4a342a");
+ s+=P("M82 205L86 390H97L100 230L103 390H114L118 205Z",skin);
+ s+=P("M74 98L48 200L58 204L84 125ZM126 98L152 200L142 204L116 125Z",skin);
+ s+=P("M92 72H108V92L130 100L116 160L122 215H78L84 160L70 100L92 92Z",skin);
+ s+=`<ellipse cx="100" cy="48" rx="24" ry="30" fill="${skin}"/>`+P("M74 44Q80 14 108 18Q126 24 126 44Q105 40 98 28Q90 42 74 44Z","#4a342a");
+ s+=`<circle cx="91" cy="50" r="2"/><circle cx="109" cy="50" r="2"/><path d="M93 63q7 5 14 0" fill="none" stroke="#a4574d" stroke-width="2"/>`;
+ const b=g.bottom;if(b){const f=C[b.color];s+=P(b.type==="裙子"?"M80 188H120L138 285H62Z":b.type==="短褲"?"M79 188H121L125 260H104L100 222L96 260H75Z":"M79 188H121L119 385H104L100 228L96 385H81Z",f)}
+ const t=g.top;if(t){const f=C[t.color],long=t.type!=="短袖上衣";
+  s+=P(long?"M90 90L70 98L47 190L61 194L80 135L78 196H122L120 135L139 194L153 190L130 98L110 90Q100 102 90 90Z":"M90 90L70 98L58 138L74 145L82 126L78 196H122L118 126L126 145L142 138L130 98L110 90Q100 102 90 90Z",f);
+  if(t.type==="襯衫")s+=P("M90 90L100 104L110 90M100 104V195","none")}
+ const d=g.dress;if(d)s+=P("M88 90L72 98L64 135L78 140L84 126L86 170L64 290H136L114 170L116 126L122 140L136 135L128 98L112 90Q100 108 88 90Z",C[d.color]);
+ const o=g.outer;if(o){const f=C[o.color],h=o.type==="厚大衣/羽絨"?300:o.type==="西裝外套"?230:205;
+  s+=P(`M90 90L68 98L44 192L62 197L78 140L72 ${h}H96L98 130Z`,f)+P(`M110 90L132 98L156 192L138 197L122 140L128 ${h}H104L102 130Z`,f)}
+ if(g.scarf)s+=P("M84 80Q100 94 116 80L118 98Q100 108 82 98ZM104 100H118L122 165H108Z",C[g.scarf.color]);
+ const h=g.shoes;if(h){const f=C[h.color];s+=h.type==="靴子"?P("M83 340H98V404H72Q72 390 85 388ZM102 340H117L115 388Q128 390 128 404H102Z",f):h.type==="涼鞋"?P("M76 396H98V402H76ZM102 396H124V402H102ZM84 384H98V389H84ZM102 384H116V389H102Z",f):P("M84 386H97L98 404H72Q72 392 84 386ZM103 386H116Q128 392 128 404H102Z",f)}
+ if(g.bag)s+=P("M146 200Q156 172 168 200","none")+P("M138 198H176L180 240H134Z",C[g.bag.color]);
+ return s+"</svg>";
+}
+const label=i=>`${i.photo?`<img src="${i.photo}" alt="">`:""}<span>${dot(i.color)} ${i.color}色${i.type}${i.name?"・"+esc(i.name):""}${i.lucky?" ★幸運色":""}</span>`;
+function draw(miss=[]){
+ const zh={top:"上衣",bottom:"下身",dress:"洋裝",shoes:"鞋子",outer:"外套"};
+ $("doll").innerHTML=doll();
+ $("list").innerHTML=temp===null?"":outfit.map(i=>`<div class="card item">${label(i)}</div>`).join("")+(miss.length?`<small>衣櫃缺少適合今天的：${miss.map(s=>zh[s]).join("、")}</small>`:"");
+}
+
+function closet(){
+ for(const [box,out] of [["items",false],["retired",true]]){
+  $(box).innerHTML="";const a=items.filter(i=>!!i.out===out);if(!a.length)$(box).innerHTML="<small>目前沒有</small>";
+  a.forEach(i=>{const d=document.createElement("div");d.className="card";d.innerHTML=`<div class="item">${label(i)}</div><div class="row"></div>`;
+   const btn=(n,f)=>{const b=document.createElement("button");b.textContent=n;b.onclick=f;d.lastChild.append(b)};
+   btn("編輯",()=>{editing=i.id;$("type").value=i.type;$("name").value=i.name;color=i.color;$("o0").checked=i.occ.includes(0);$("o1").checked=i.occ.includes(1);$("ftitle").textContent="編輯衣服";$("add").textContent="儲存修改";ui();scrollTo(0,0)});
+   btn(out?"恢復":"淘汰",()=>{i.out=!out;save();closet()});
+   if(out)btn("永久刪除",()=>{if(confirm("確定永久刪除？")){items=items.filter(x=>x!==i);save();closet()}});
+   $(box).append(d)})}
+}
+const shrink=file=>new Promise((ok,no)=>{const img=new Image,u=URL.createObjectURL(file);img.onload=()=>{const k=Math.min(1,500/Math.max(img.width,img.height)),c=document.createElement("canvas");c.width=img.width*k;c.height=img.height*k;c.getContext("2d").drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL("image/jpeg",.75))};img.onerror=no;img.src=u});
+$("add").onclick=async()=>{
+ const o=[0,1].filter(i=>$("o"+i).checked);if(!o.length)return alert("請至少勾一個場合");
+ let photo;try{if($("photo").files[0])photo=await shrink($("photo").files[0])}catch{return alert("照片無法讀取")}
+ const old=items.find(i=>i.id===editing),v={type:$("type").value,name:$("name").value.trim(),color,occ:o};
+ if(photo)v.photo=photo;
+ old?Object.assign(old,v):items.push({id:Date.now(),...v});
+ save();editing=null;$("name").value="";$("photo").value="";$("ftitle").textContent="新增衣服";$("add").textContent="加入衣櫃";closet();
+};
+$("exp").onclick=async()=>{
+ const f=new File([JSON.stringify(items)],`衣櫃備份-${today()}.json`,{type:"application/json"});
+ if(navigator.canShare?.({files:[f]}))return navigator.share({files:[f]}).catch(()=>{});
+ const a=document.createElement("a");a.href=URL.createObjectURL(f);a.download=f.name;a.click();
+};
+$("imp").onchange=async e=>{
+ try{const d=JSON.parse(await e.target.files[0].text());
+  if(!Array.isArray(d)||!d.every(i=>T[i.type]&&C[i.color]&&Array.isArray(i.occ)&&(!i.photo||/^data:image\/jpeg;base64,[\w+\/=]+$/.test(i.photo))))throw 0;
+  if(confirm(`用備份的 ${d.length} 件取代目前衣櫃？`)){items=d;save();closet()}
+ }catch{alert("這不是有效的備份檔")}e.target.value="";
+};
+$("go").onclick=async()=>{$("go").disabled=true;await Promise.all([weather(),lucky()]);make();$("go").disabled=false};
+$("temp").onchange=()=>{temp=$("temp").value?+$("temp").value:null;make()};
+for(const [b,s] of [["t1","today"],["t2","closet"]])$(b).onclick=()=>{for(const [x,y] of [["t1","today"],["t2","closet"]]){$(x).classList.toggle("on",x===b);$(y).hidden=y!==s}};
+$("type").innerHTML=Object.keys(T).map(t=>`<option>${t}</option>`).join("");
+(async()=>{try{db=await open();items=await load()}catch{}ui();closet();draw()})();
+</script></body></html>
